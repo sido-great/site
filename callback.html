@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Signing you in… | Deriv OAuth2 + PKCE</title>
+<style>
+  :root{ --bg:#0e1117; --card:#161b25; --border:#262d3a; --text:#e8ecf1; --muted:#8a93a6; --accent:#ff444f; }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    background:var(--bg); color:var(--text); min-height:100vh;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  .card{
+    max-width:440px; width:100%; background:var(--card); border:1px solid var(--border);
+    border-radius:14px; padding:28px; text-align:center;
+  }
+  .spinner{
+    width:34px; height:34px; border-radius:50%; border:3px solid var(--border);
+    border-top-color:var(--accent); animation:spin 0.8s linear infinite; margin:0 auto 18px;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  h2{font-size:17px; margin:0 0 8px;}
+  p{color:var(--muted); font-size:13px; line-height:1.6; margin:0;}
+  .err{color:#ff7a7a; font-family:monospace; font-size:12px; margin-top:14px; word-break:break-word; text-align:left;
+       background:#1c1115; border:1px solid #3a1c20; border-radius:8px; padding:10px;}
+  a{color:var(--accent); text-decoration:none;}
+  .hidden{display:none;}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="spinner" id="spinner"></div>
+  <h2 id="title">Finishing sign-in…</h2>
+  <p id="message">Exchanging your authorization code for an access token.</p>
+  <div class="err hidden" id="errBox"></div>
+  <p style="margin-top:16px;"><a href="index.html" id="backLink" class="hidden">&larr; Back to start</a></p>
+</div>
+
+<script>
+(async function () {
+  const spinner = document.getElementById('spinner');
+  const title = document.getElementById('title');
+  const message = document.getElementById('message');
+  const errBox = document.getElementById('errBox');
+  const backLink = document.getElementById('backLink');
+
+  function fail(headline, detail) {
+    spinner.style.display = 'none';
+    title.textContent = headline;
+    message.textContent = '';
+    errBox.textContent = detail;
+    errBox.classList.remove('hidden');
+    backLink.classList.remove('hidden');
+  }
+
+  const qs = new URLSearchParams(window.location.search);
+  const error = qs.get('error');
+  const code = qs.get('code');
+  const returnedState = qs.get('state');
+
+  if (error) {
+    fail('Login was not completed', error + ': ' + (qs.get('error_description') || 'No description provided.'));
+    return;
+  }
+
+  if (!code || !returnedState) {
+    fail('Missing parameters', 'No authorization code or state found in the URL. Start the login flow again from the home page.');
+    return;
+  }
+
+  // ---- CSRF check ----
+  const expectedState = sessionStorage.getItem('oauth_state');
+  if (!expectedState || returnedState !== expectedState) {
+    fail('State mismatch', 'The returned state does not match what was stored before redirecting. This could be a stale tab or a CSRF attempt — please log in again.');
+    return;
+  }
+
+  const codeVerifier = sessionStorage.getItem('pkce_code_verifier');
+  const clientId = sessionStorage.getItem('oauth_client_id');
+  const redirectUri = sessionStorage.getItem('oauth_redirect_uri');
+
+  if (!codeVerifier || !clientId || !redirectUri) {
+    fail('Missing session data', 'The PKCE code_verifier or app settings were not found in this browser tab. Please restart the login flow from the home page.');
+    return;
+  }
+
+  // ---- Exchange the code for an access token ----
+  // Note: Deriv's docs recommend doing this exchange server-side. This is a
+  // static, backend-less site, so the exchange happens here in the browser —
+  // the standard approach for public/SPA clients using PKCE. If Deriv ever
+  // enforces CORS restrictions on this endpoint for browser requests, this
+  // step will need to move to a small server-side proxy instead.
+  try {
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code: code,
+      code_verifier: codeVerifier,
+      redirect_uri: redirectUri
+    });
+
+    const res = await fetch('https://auth.deriv.com/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+
+    const data = await res.json();
+
+    if (!res.ok || !data.access_token) {
+      fail('Token exchange failed', JSON.stringify(data, null, 2));
+      return;
+    }
+
+    sessionStorage.setItem('deriv_access_token', data.access_token);
+    sessionStorage.setItem('deriv_token_expires_in', data.expires_in || '');
+
+    // Clean up one-time PKCE values
+    sessionStorage.removeItem('pkce_code_verifier');
+    sessionStorage.removeItem('oauth_state');
+
+    title.textContent = 'Signed in!';
+    message.textContent = 'Redirecting…';
+    window.location.replace('index.html');
+  } catch (e) {
+    fail('Network error during token exchange', String(e));
+  }
+})();
+</script>
+</body>
+</html>
