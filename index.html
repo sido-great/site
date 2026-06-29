@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Deriv OAuth2 + PKCE Starter</title>
+<style>
+  :root{
+    --bg:#0e1117; --card:#161b25; --border:#262d3a; --text:#e8ecf1;
+    --muted:#8a93a6; --accent:#ff444f; --accent2:#2ecc71; --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    background:var(--bg); color:var(--text); min-height:100vh;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  .wrap{max-width:480px; width:100%;}
+  h1{font-size:22px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:14px; margin:0 0 24px;}
+  .card{
+    background:var(--card); border:1px solid var(--border); border-radius:14px;
+    padding:24px; margin-bottom:16px;
+  }
+  .card h2{font-size:15px; margin:0 0 14px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em;}
+  label{display:block; font-size:13px; color:var(--muted); margin:14px 0 6px;}
+  label:first-child{margin-top:0;}
+  input[type=text]{
+    width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
+    background:#0b0e14; color:var(--text); font-family:var(--mono); font-size:13px;
+  }
+  input[type=text]:focus{outline:none; border-color:var(--accent);}
+  .scopes{display:flex; gap:14px; flex-wrap:wrap; margin-top:4px;}
+  .scopes label{display:flex; align-items:center; gap:6px; margin:0; color:var(--text); font-size:13px;}
+  .hint{font-size:12px; color:var(--muted); margin-top:6px; line-height:1.5;}
+  .hint code{background:#0b0e14; padding:1px 5px; border-radius:4px; font-size:11px;}
+  button{
+    width:100%; padding:13px; border-radius:8px; border:none; font-size:15px;
+    font-weight:600; cursor:pointer; margin-top:18px; transition:opacity .15s;
+  }
+  button:disabled{opacity:.4; cursor:not-allowed;}
+  .btn-primary{background:var(--accent); color:#fff;}
+  .btn-primary:hover:not(:disabled){opacity:.88;}
+  .btn-secondary{background:transparent; border:1px solid var(--border); color:var(--text);}
+  .warn{
+    font-size:12px; color:#ffb86c; background:rgba(255,184,108,.08);
+    border:1px solid rgba(255,184,108,.25); border-radius:8px; padding:8px 10px; margin-top:14px;
+    display:none;
+  }
+  .warn.show{display:block;}
+  /* Dashboard */
+  .row{display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); font-size:14px;}
+  .row:last-child{border-bottom:none;}
+  .row span:first-child{color:var(--muted);}
+  .row span:last-child{font-family:var(--mono);}
+  .status-dot{display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent2); margin-right:6px;}
+  .balance{font-size:28px; font-weight:700; margin:4px 0 0;}
+  details summary{cursor:pointer; color:var(--muted); font-size:13px;}
+  details{margin-top:8px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Deriv OAuth2 + PKCE</h1>
+  <p class="sub">Standalone starter — authorization code flow with PKCE.</p>
+
+  <!-- ================= LOGIN VIEW ================= -->
+  <div id="loginView">
+    <div class="card">
+      <h2>App settings</h2>
+      <label for="appId">App ID (client_id)</label>
+      <input type="text" id="appId" placeholder="e.g. 12345" />
+
+      <label for="redirectUri">Redirect URI (must match Deriv app registration exactly)</label>
+      <input type="text" id="redirectUri" placeholder="https://yourdomain.example/callback.html" />
+
+      <label>Scopes</label>
+      <div class="scopes" id="scopeBoxes">
+        <label><input type="checkbox" value="read" checked> read</label>
+        <label><input type="checkbox" value="trade" checked> trade</label>
+        <label><input type="checkbox" value="trading_information" > trading_information</label>
+        <label><input type="checkbox" value="payments" checked> payments</label>
+        <label><input type="checkbox" value="admin"> admin</label>
+      </div>
+      <p class="hint">Settings are saved in this browser (<code>localStorage</code>) so you only need to enter them once. Get an App ID at <code>app.deriv.com</code> → API token / Application manager.</p>
+
+      <div class="warn" id="configWarn">Enter a real App ID and Redirect URI before logging in.</div>
+      <button class="btn-primary" id="loginBtn">Log in with Deriv</button>
+    </div>
+  </div>
+
+  <!-- ================= DASHBOARD VIEW ================= -->
+  <div id="dashView" style="display:none;">
+    <div class="card">
+      <h2><span class="status-dot"></span>Connected</h2>
+      <p class="balance" id="balanceText">—</p>
+      <div class="row"><span>Login ID</span><span id="loginid">—</span></div>
+      <div class="row"><span>Account type</span><span id="accType">—</span></div>
+      <div class="row"><span>Currency</span><span id="currency">—</span></div>
+      <details>
+        <summary>Raw access token</summary>
+        <p class="hint" id="tokenBox" style="word-break:break-all;"></p>
+      </details>
+      <button class="btn-secondary" id="logoutBtn">Log out</button>
+    </div>
+  </div>
+
+  <p class="hint" id="callbackTip"></p>
+</div>
+
+<script>
+(function () {
+  const LS_KEY = 'deriv_oauth_settings_v1';
+
+  // ---- Elements ----
+  const loginView = document.getElementById('loginView');
+  const dashView = document.getElementById('dashView');
+  const appIdInput = document.getElementById('appId');
+  const redirectInput = document.getElementById('redirectUri');
+  const scopeBoxes = document.getElementById('scopeBoxes');
+  const loginBtn = document.getElementById('loginBtn');
+  const logoutBtn = document.getElementById('logoutBtn');
+  const configWarn = document.getElementById('configWarn');
+  const callbackTip = document.getElementById('callbackTip');
+
+  // ---- Load saved settings, or sensible defaults ----
+  function defaultRedirectUri() {
+    // Best guess: same folder as this page, file named callback.html
+    const path = window.location.pathname.replace(/index\.html$/, '');
+    return window.location.origin + path + 'callback.html';
+  }
+
+  function loadSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+      return {
+        appId: saved.appId || '',
+        redirectUri: saved.redirectUri || defaultRedirectUri(),
+        scopes: saved.scopes || ['read', 'trade', 'payments']
+      };
+    } catch (e) {
+      return { appId: '', redirectUri: defaultRedirectUri(), scopes: ['read', 'trade', 'payments'] };
+    }
+  }
+
+  function saveSettings() {
+    const scopes = Array.from(scopeBoxes.querySelectorAll('input:checked')).map(c => c.value);
+    const settings = { appId: appIdInput.value.trim(), redirectUri: redirectInput.value.trim(), scopes };
+    localStorage.setItem(LS_KEY, JSON.stringify(settings));
+    return settings;
+  }
+
+  const settings = loadSettings();
+  appIdInput.value = settings.appId;
+  redirectInput.value = settings.redirectUri;
+  scopeBoxes.querySelectorAll('input').forEach(c => { c.checked = settings.scopes.includes(c.value); });
+  callbackTip.textContent = 'Register this exact redirect URI in your Deriv app: ' + settings.redirectUri;
+
+  appIdInput.addEventListener('input', saveSettings);
+  redirectInput.addEventListener('input', () => {
+    saveSettings();
+    callbackTip.textContent = 'Register this exact redirect URI in your Deriv app: ' + redirectInput.value.trim();
+  });
+  scopeBoxes.addEventListener('change', saveSettings);
+
+  // ---- PKCE helpers ----
+  function generateCodeVerifier() {
+    const array = crypto.getRandomValues(new Uint8Array(64));
+    const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+    return Array.from(array).map(v => charset[v % charset.length]).join('');
+  }
+
+  async function generateCodeChallenge(verifier) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return btoa(String.fromCharCode(...new Uint8Array(hash)))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function generateState() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)))
+      .map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // ---- Login click: kick off PKCE + redirect ----
+  loginBtn.addEventListener('click', async () => {
+    const current = saveSettings();
+    if (!current.appId || current.appId === 'YOUR_APP_ID' || !current.redirectUri) {
+      configWarn.classList.add('show');
+      return;
+    }
+    configWarn.classList.remove('show');
+
+    const codeVerifier = generateCodeVerifier();
+    const codeChallenge = await generateCodeChallenge(codeVerifier);
+    const state = generateState();
+
+    // Stash everything callback.html needs to finish the flow
+    sessionStorage.setItem('pkce_code_verifier', codeVerifier);
+    sessionStorage.setItem('oauth_state', state);
+    sessionStorage.setItem('oauth_client_id', current.appId);
+    sessionStorage.setItem('oauth_redirect_uri', current.redirectUri);
+
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: current.appId,
+      redirect_uri: current.redirectUri,
+      scope: current.scopes.join(' '),
+      state: state,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256'
+    });
+
+    window.location.href = 'https://auth.deriv.com/oauth2/auth?' + params.toString();
+  });
+
+  // ---- Dashboard: show if we already have a token ----
+  const token = sessionStorage.getItem('deriv_access_token');
+  if (token) {
+    loginView.style.display = 'none';
+    dashView.style.display = 'block';
+    document.getElementById('tokenBox').textContent = token;
+    connectAndFetchAccount(token, settings.appId || appIdInput.value.trim());
+  }
+
+  logoutBtn.addEventListener('click', () => {
+    sessionStorage.removeItem('deriv_access_token');
+    sessionStorage.removeItem('deriv_token_expires_in');
+    window.location.reload();
+  });
+
+  // ---- Use the access_token to authorize over the WebSocket API ----
+  function connectAndFetchAccount(accessToken, appId) {
+    const ws = new WebSocket('wss://ws.derivws.com/websockets/v3?app_id=' + encodeURIComponent(appId || '1089'));
+
+    ws.onopen = () => ws.send(JSON.stringify({ authorize: accessToken }));
+
+    ws.onmessage = (msg) => {
+      const data = JSON.parse(msg.data);
+
+      if (data.msg_type === 'authorize') {
+        if (data.error) {
+          alert('Authorize failed: ' + data.error.message);
+          return;
+        }
+        document.getElementById('loginid').textContent = data.authorize.loginid;
+        document.getElementById('accType').textContent = data.authorize.is_virtual ? 'Demo' : 'Real';
+        document.getElementById('currency').textContent = data.authorize.currency;
+        ws.send(JSON.stringify({ balance: 1, subscribe: 1 }));
+      }
+
+      if (data.msg_type === 'balance') {
+        document.getElementById('balanceText').textContent =
+          Number(data.balance.balance).toFixed(2) + ' ' + data.balance.currency;
+      }
+    };
+
+    ws.onerror = () => { document.getElementById('balanceText').textContent = 'Connection error'; };
+    window.addEventListener('beforeunload', () => ws.close());
+  }
+})();
+</script>
+</body>
+</html>
