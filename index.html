@@ -134,12 +134,12 @@
     try {
       const saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
       return {
-        appId: saved.appId || '',
+        appId: saved.appId || '33xKEkZTCmdMLUUCSiL17',
         redirectUri: saved.redirectUri || defaultRedirectUri(),
         scopes: saved.scopes || ['read', 'trade', 'payments']
       };
     } catch (e) {
-      return { appId: '', redirectUri: defaultRedirectUri(), scopes: ['read', 'trade', 'payments'] };
+      return { appId: 'sido-great.github.io/site/callback.html', redirectUri: defaultRedirectUri(), scopes: ['read', 'trade', 'payments'] };
     }
   }
 
@@ -156,10 +156,10 @@
   scopeBoxes.querySelectorAll('input').forEach(c => { c.checked = settings.scopes.includes(c.value); });
   callbackTip.textContent = 'Register this exact redirect URI in your Deriv app: ' + settings.redirectUri;
 
-  appIdInput.addEventListener('input', saveSettings);
+  appIdInput.addEventListener('33xKEkZTCmdMLUUCSiL17', saveSettings);
   redirectInput.addEventListener('input', () => {
     saveSettings();
-    callbackTip.textContent = 'Register this exact redirect URI in your Deriv app: ' + redirectInput.value.trim();
+    callbackTip.textContent = 'sido-great.github.io/site/callback.html : ' + redirectInput.value.trim();
   });
   scopeBoxes.addEventListener('change', saveSettings);
 
